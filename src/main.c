@@ -154,60 +154,54 @@ int main(void)
 // Uart task
 static void uart_task(void *unused1, void *unused2, void *unused3)
 {
-	char rc = 0;
-	char uart_msg[20];
-	memset(uart_msg, 0, 20);
-	int uart_msg_cnt = 0;
+    char rc = 0;
+    char uart_msg[20];
+    int uart_msg_cnt = 0;
+    memset(uart_msg, 0, 20);            
 
-	while (true) {
-		if (uart_poll_in(uart_dev, &rc) == 0) {
-			if (rc != '\r' && rc != '\n') {
-				if (uart_msg_cnt < 19) {
-					uart_msg[uart_msg_cnt++] = rc;
-				}
-				} else if (uart_msg_cnt > 0) {
-
-					#if DEBUG
-                	printk("UART received: %s\n", uart_msg);
-                	#endif
-
-                	struct data_t *buf = k_malloc(sizeof(struct data_t));
-               		 if (buf != NULL) {
-                    snprintf(buf->msg, sizeof(buf->msg), "%s", uart_msg);
-
-                    k_fifo_put(&dispatcher_fifo, buf);
+    while (true) {
+        while (uart_poll_in(uart_dev, &rc) == 0) {
+            if (rc != 'X' && rc != 'x') {
+                if (uart_msg_cnt < 19) {
+                    uart_msg[uart_msg_cnt] = rc;
+                    uart_msg_cnt++;
                 }
-
+            } else {
+                int timer_delay = time_parse(uart_msg); 
+                printk("%dX", timer_delay);
+                if (timer_delay >= 0) {
+                    struct data_t *buf = k_malloc(sizeof(struct data_t));
+                    if (buf != NULL) {
+                        snprintf(buf->msg, sizeof(buf->msg), "%s", uart_msg);
+                        k_fifo_put(&dispatcher_fifo, buf);
+                    }
+                }
                 uart_msg_cnt = 0;
-                memset(uart_msg, 0, 20);
+                memset(uart_msg, 0, 20);            
             }
-		}
-		k_msleep(10);
-	}
+        }
+        k_msleep(10);
+    }
 }
 
 // dispatcher task
 
 static void dispatcher_task(void *unused1, void *unused2, void *unused3)
 {
-	while (true) {
-
-		struct data_t *rec_item = k_fifo_get(&dispatcher_fifo, K_FOREVER);
-		char sequence[20];
-		memcpy(sequence, rec_item->msg, 20);
-		k_free(rec_item);
+    while (true) {
+        struct data_t *rec_item = k_fifo_get(&dispatcher_fifo, K_FOREVER);
+        char sequence[20];
+        memcpy(sequence, rec_item->msg, 20);
+        k_free(rec_item);
 
         char time_buf[20];
         strncpy(time_buf, sequence, sizeof(time_buf));
-
         int parsed_seconds = time_parse(time_buf);
 
         if (parsed_seconds >= 0) {
-            printk("Time recognised: %d seconds. Timer starts.\n", parsed_seconds);
             k_timer_start(&traffic_timer, K_SECONDS(parsed_seconds), K_NO_WAIT);
             continue;
         }
-
         total_sequence_us = 0;
 
         for (int i = 0; i < strlen(sequence); i++) {
@@ -229,11 +223,8 @@ static void dispatcher_task(void *unused1, void *unused2, void *unused3)
             k_mutex_unlock(&mutexled);
 
             k_sem_take(&complete, K_FOREVER);
-            
             total_sequence_us += last_task_us;
         }
-
-        printk("Sequence duration: %llu us\n", total_sequence_us);
     }
 }
 
@@ -315,58 +306,3 @@ while (true) {
         k_sem_give(&complete);
 	}
 }
-
-
-/* #include <stdlib.h>
-#include <string.h>
-#include <ctype.h>
-#include "TimeParser.h"
-
-// time format: HHMMSS (6 characters)
-int time_parse(char *time) {
-
-	// how many seconds, default returns error
-	int seconds = TIME_LEN_ERROR;
-
-	// TODO: Check that string is not null
-
-	if (time == NULL || strlen(time) != 6) {
-        return TIME_LEN_ERROR;
-    }
-
-    for (int i = 0; i < 6; i++) {
-        if (!isdigit((unsigned char)time[i])) {
-            return TIME_LEN_ERROR;
-        }
-    }	
-
-	// Parse values from time string
-	// For example: 124033 -> 12hour 40min 33sec
-    int values[3];
-	values[2] = atoi(time+4); // seconds
-	time[4] = 0;
-	values[1] = atoi(time+2); // minutes
-	time[2] = 0;
-	values[0] = atoi(time); // hours
-	// Now you have:
-	// values[0] hour
-	// values[1] minute
-	// values[2] second
-
-	// TODO: Add boundary check time values: below zero or above limit not allowed
-	// limits are 59 for minutes, 23 for hours, etc
-
-	if (values[0] < 0 || values[0] > 23 || 
-        values[1] < 0 || values[1] > 59 || 
-        values[2] < 0 || values[2] > 59) 
-		{
-        return TIME_VALUE_ERROR; }
-	// TODO: Calculate return value from the parsed minutes and seconds
-	// Otherwise error will be returned!
-	// seconds = ...
-
-	seconds = (values[1] * 60) + values[2];
-
-	return seconds;
-}
-*/
